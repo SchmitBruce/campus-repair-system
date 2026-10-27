@@ -35,7 +35,7 @@ CREATE TABLE sys_user (
 
 -- 默认管理员账号 (密码 admin123 BCrypt hash)
 INSERT INTO sys_user (id, username, password, real_name, role) VALUES
-(1, 'admin', '$2a$10$N.zmdr9k7uOCQb376NoUnuTJ8iAt6Z5EHsMlEZ3yOEBMGjOGVX4KS', '系统管理员', 'ADMIN');
+(1, 'admin', '$2a$10$kMfMtBR7SvHYnfOGc..gEuRkGhZMoXoCGi03gNcHVNuN6KZ0nFzVu', '系统管理员', 'ADMIN');
 
 -- -----------------------------------------------------------
 -- 2. 楼栋表 (building)

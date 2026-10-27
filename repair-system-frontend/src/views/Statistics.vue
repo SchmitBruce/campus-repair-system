@@ -1,5 +1,5 @@
 <template>
-  <div class="statistics">
+  <div class="statistics" v-loading="loading">
     <!-- 统计概览卡片 -->
     <el-row :gutter="20" class="overview-cards">
       <el-col :span="6">
@@ -16,24 +16,36 @@
       </el-col>
       <el-col :span="6">
         <el-card shadow="hover" class="overview-card">
-          <div class="ov-value">{{ stats.rate }}%</div>
+          <div class="ov-value">{{ stats.completionRate }}%</div>
           <div class="ov-label">完成率</div>
         </el-card>
       </el-col>
       <el-col :span="6">
         <el-card shadow="hover" class="overview-card">
-          <div class="ov-value">{{ stats.avgTime }}</div>
+          <div class="ov-value">{{ stats.avgResponseHours }}</div>
           <div class="ov-label">平均响应(h)</div>
         </el-card>
       </el-col>
     </el-row>
+
+    <!-- 运行指标 -->
+    <el-card shadow="never" class="metrics-card">
+      <el-descriptions :column="5" border size="small">
+        <el-descriptions-item label="处理中">{{ stats.processing }}</el-descriptions-item>
+        <el-descriptions-item label="已完成">{{ stats.completed }}</el-descriptions-item>
+        <el-descriptions-item label="已取消">{{ stats.cancelled }}</el-descriptions-item>
+        <el-descriptions-item label="平均完成时长(h)">{{ stats.avgCompleteHours }}</el-descriptions-item>
+        <el-descriptions-item label="平均评分">{{ stats.avgScore }}</el-descriptions-item>
+      </el-descriptions>
+    </el-card>
 
     <el-row :gutter="20">
       <!-- 按分类统计柱状图 -->
       <el-col :span="12">
         <el-card shadow="never">
           <template #header>各分类工单分布</template>
-          <div ref="barChartRef" style="height: 350px;"></div>
+          <div v-if="categoryDistribution.length" ref="barChartRef" style="height: 350px;"></div>
+          <el-empty v-else description="暂无数据" :image-size="80" />
         </el-card>
       </el-col>
 
@@ -47,28 +59,42 @@
     </el-row>
 
     <el-row :gutter="20" style="margin-top: 20px;">
-      <!-- 维修人员绩效排行 -->
-      <el-col :span="12">
+      <!-- 优先级分布饼图 -->
+      <el-col :span="8">
         <el-card shadow="never">
-          <template #header>维修人员绩效排行</template>
-          <el-table :data="workerRankings" stripe>
-            <el-table-column type="index" label="排名" width="60" />
-            <el-table-column prop="name" label="姓名" />
-            <el-table-column prop="completed" label="完成数" align="right" />
-            <el-table-column prop="rate" label="完成率" align="right">
-              <template #default="{ row }">
-                <el-progress :percentage="row.rate" :stroke-width="8" style="width: 100px; display: inline-block; vertical-align: middle;" />
-              </template>
-            </el-table-column>
-          </el-table>
+          <template #header>优先级分布</template>
+          <div v-if="stats.total" ref="pieChartRef" style="height: 320px;"></div>
+          <el-empty v-else description="暂无数据" :image-size="80" />
         </el-card>
       </el-col>
 
-      <!-- 楼栋报修热力图（简化版表格） -->
-      <el-col :span="12">
+      <!-- 维修人员绩效排行 -->
+      <el-col :span="16">
         <el-card shadow="never">
-          <template #header>各楼栋报修数量</template>
-          <el-table :data="buildingStats" stripe>
+          <template #header>维修人员绩效排行</template>
+          <el-table :data="workerRankings" stripe show-empty empty-text="暂无维修人员数据">
+            <el-table-column type="index" label="排名" width="60" />
+            <el-table-column prop="name" label="姓名" width="100" />
+            <el-table-column prop="total" label="接单数" width="90" align="right" />
+            <el-table-column prop="completed" label="完成数" width="90" align="right" />
+            <el-table-column prop="rate" label="完成率" width="150" align="right">
+              <template #default="{ row }">
+                <el-progress :percentage="Math.min(row.rate, 100)" :stroke-width="8" style="width: 100px; display: inline-block; vertical-align: middle;" />
+              </template>
+            </el-table-column>
+            <el-table-column prop="avgHours" label="平均耗时(h)" width="110" align="right" />
+            <el-table-column prop="avgScore" label="平均评分" align="right" />
+          </el-table>
+        </el-card>
+      </el-col>
+    </el-row>
+
+    <el-row :gutter="20" style="margin-top: 20px;">
+      <!-- 楼栋报修分布 -->
+      <el-col :span="24">
+        <el-card shadow="never">
+          <template #header>各楼栋报修数量（前 10）</template>
+          <el-table :data="buildingDistribution" stripe show-empty empty-text="暂无楼栋报修数据">
             <el-table-column prop="name" label="楼栋" />
             <el-table-column prop="count" label="报修数" align="right">
               <template #default="{ row }">
@@ -83,48 +109,78 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, nextTick, onMounted } from 'vue'
 import * as echarts from 'echarts'
+import { statisticsApi } from '@/api'
 
+const loading = ref(false)
 const barChartRef = ref(null)
 const lineChartRef = ref(null)
+const pieChartRef = ref(null)
 
 const stats = ref({
-  total: 156,
-  pending: 23,
-  rate: 78.5,
-  avgTime: 4.2
+  total: 0,
+  pending: 0,
+  processing: 0,
+  completed: 0,
+  cancelled: 0,
+  completionRate: 0,
+  avgResponseHours: 0,
+  avgCompleteHours: 0,
+  avgScore: 0
 })
+const categoryDistribution = ref([])
+const monthlyTrend = ref([])
+const priorityDistribution = ref([])
+const workerRankings = ref([])
+const buildingDistribution = ref([])
 
-const workerRankings = ref([
-  { name: '张师傅', completed: 45, rate: 92 },
-  { name: '李师傅', completed: 38, rate: 85 },
-  { name: '王师傅', completed: 30, rate: 78 },
-  { name: '赵师傅', completed: 25, rate: 70 }
-])
+async function fetchStatistics() {
+  loading.value = true
+  try {
+    const res = await statisticsApi.overview()
+    const d = res.data || {}
+    stats.value = {
+      total: d.total || 0,
+      pending: d.pending || 0,
+      processing: d.processing || 0,
+      completed: d.completed || 0,
+      cancelled: d.cancelled || 0,
+      completionRate: d.completionRate || 0,
+      avgResponseHours: d.avgResponseHours || 0,
+      avgCompleteHours: d.avgCompleteHours || 0,
+      avgScore: d.avgScore || 0
+    }
+    categoryDistribution.value = d.categoryDistribution || []
+    monthlyTrend.value = d.monthlyTrend || []
+    priorityDistribution.value = d.priorityDistribution || []
+    workerRankings.value = d.workerRankings || []
+    buildingDistribution.value = d.buildingDistribution || []
+    await nextTick()
+    renderCharts()
+  } catch (e) {
+    // 拦截器已提示
+  } finally {
+    loading.value = false
+  }
+}
 
-const buildingStats = ref([
-  { name: '1栋宿舍', count: 32 },
-  { name: '2栋宿舍', count: 28 },
-  { name: '3栋宿舍', count: 25 },
-  { name: '4栋宿舍', count: 22 },
-  { name: '食堂', count: 18 }
-])
-
-onMounted(() => {
-  // 分类分布 - 柱状图
-  if (barChartRef.value) {
+function renderCharts() {
+  if (barChartRef.value && categoryDistribution.value.length) {
     const barChart = echarts.init(barChartRef.value)
     barChart.setOption({
       tooltip: { trigger: 'axis' },
+      grid: { left: 40, right: 20, top: 30, bottom: 40 },
       xAxis: {
         type: 'category',
-        data: ['水电', '家具家电', '网络设施', '建筑维护', '消防安全']
+        data: categoryDistribution.value.map(i => i.name),
+        axisLabel: { interval: 0 }
       },
-      yAxis: { type: 'value' },
+      yAxis: { type: 'value', minInterval: 1 },
       series: [{
         type: 'bar',
-        data: [52, 38, 22, 28, 16],
+        barMaxWidth: 48,
+        data: categoryDistribution.value.map(i => i.count),
         itemStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
             { offset: 0, color: '#409EFF' },
@@ -133,35 +189,55 @@ onMounted(() => {
         }
       }]
     })
+    window.addEventListener('resize', () => barChart.resize())
   }
 
-  // 月度趋势 - 折线图
   if (lineChartRef.value) {
     const lineChart = echarts.init(lineChartRef.value)
     lineChart.setOption({
       tooltip: { trigger: 'axis' },
       legend: { data: ['新增工单', '已完成'] },
-      xAxis: { type: 'category', data: ['4月', '5月', '6月', '7月', '8月', '9月'] },
-      yAxis: { type: 'value' },
+      grid: { left: 40, right: 20, top: 40, bottom: 40 },
+      xAxis: { type: 'category', data: monthlyTrend.value.map(i => i.month) },
+      yAxis: { type: 'value', minInterval: 1 },
       series: [
         {
           name: '新增工单',
           type: 'line',
           smooth: true,
-          data: [22, 35, 28, 30, 32, 25],
+          data: monthlyTrend.value.map(i => i.created),
           itemStyle: { color: '#409EFF' }
         },
         {
           name: '已完成',
           type: 'line',
           smooth: true,
-          data: [18, 30, 26, 28, 30, 22],
+          data: monthlyTrend.value.map(i => i.completed),
           itemStyle: { color: '#67C23A' }
         }
       ]
     })
+    window.addEventListener('resize', () => lineChart.resize())
   }
-})
+
+  if (pieChartRef.value && stats.value.total) {
+    const pieChart = echarts.init(pieChartRef.value)
+    pieChart.setOption({
+      tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+      legend: { bottom: 0 },
+      series: [{
+        type: 'pie',
+        radius: ['40%', '65%'],
+        center: ['50%', '45%'],
+        data: priorityDistribution.value.map(i => ({ name: i.name, value: i.count })),
+        itemStyle: { borderColor: '#fff', borderWidth: 2 }
+      }]
+    })
+    window.addEventListener('resize', () => pieChart.resize())
+  }
+}
+
+onMounted(fetchStatistics)
 </script>
 
 <style scoped>
@@ -189,5 +265,8 @@ onMounted(() => {
   color: #909399;
   margin-top: 8px;
 }
-</style>
 
+.metrics-card {
+  margin-bottom: 20px;
+}
+</style>

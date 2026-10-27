@@ -14,7 +14,6 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -25,18 +24,20 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     public String login(String username, String password) {
         SysUser user = this.getOne(
-            new LambdaQueryWrapper<SysUser>()
-                .eq(SysUser::getUsername, username)
-                .eq(SysUser::getStatus, 1)
-                .eq(SysUser::getDeleted, 0)
+                new LambdaQueryWrapper<SysUser>()
+                        .eq(SysUser::getUsername, username)
         );
+
         if (user == null || !BCrypt.checkpw(password, user.getPassword())) {
             throw new RuntimeException("用户名或密码错误");
         }
-        // 更新最后登录时间
+        if (user.getStatus() == null || user.getStatus() == 0) {
+            throw new RuntimeException("账号已被禁用，请联系管理员");
+        }
+
         user.setLastLoginTime(LocalDateTime.now());
         this.updateById(user);
-        // 生成Token
+
         Map<String, Object> claims = new HashMap<>();
         claims.put("userId", user.getId());
         claims.put("username", user.getUsername());
@@ -46,12 +47,10 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     public void register(SysUser user) {
-        // 检查用户名是否存在
         long count = this.count(new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, user.getUsername()));
         if (count > 0) {
             throw new RuntimeException("用户名已存在");
         }
-        // BCrypt加密密码
         user.setPassword(BCrypt.hashpw(user.getPassword()));
         user.setStatus(1);
         if (user.getRole() == null) {
@@ -69,9 +68,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     public PageResult<SysUser> pageUsers(int current, int size, String role) {
         Page<SysUser> page = new Page<>(current, size);
         LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<SysUser>()
-            .eq(role != null && !role.isEmpty(), SysUser::getRole, role)
-            .eq(SysUser::getDeleted, 0)
-            .orderByDesc(SysUser::getCreateTime);
+                .eq(role != null && !role.isEmpty(), SysUser::getRole, role)
+                .orderByDesc(SysUser::getCreateTime);
         Page<SysUser> result = this.page(page, wrapper);
         return PageResult.of(result.getRecords(), result.getTotal(), result.getCurrent(), result.getSize());
     }
@@ -90,4 +88,3 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         this.updateById(user);
     }
 }
-

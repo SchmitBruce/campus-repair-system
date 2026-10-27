@@ -38,6 +38,12 @@ const routes = [
         meta: { title: '我的工单', requiresAuth: true }
       },
       {
+        path: 'order-detail/:id',
+        name: 'OrderDetail',
+        component: () => import('@/views/OrderDetail.vue'),
+        meta: { title: '工单详情', requiresAuth: true }
+      },
+      {
         path: 'worker-orders',
         name: 'WorkerOrders',
         component: () => import('@/views/WorkerOrders.vue'),

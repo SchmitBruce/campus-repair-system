@@ -57,8 +57,7 @@
           </el-button>
         </el-col>
         <el-col :span="8">
-          <el-button v-if="userStore.role === 'WORKER' || userStore.isAdmin"
-                     type="warning" plain icon="Tools" size="large" @click="$router.push('/worker-orders')">
+          <el-button v-if="canHandleOrders" type="warning" plain icon="Tools" size="large" @click="$router.push('/worker-orders')">
             维修接单
           </el-button>
         </el-col>
@@ -73,9 +72,12 @@
           <el-button text @click="$router.push('/my-orders')">查看全部 →</el-button>
         </div>
       </template>
-      <el-table :data="recentOrders" stripe>
+      <el-table :data="recentOrders" stripe v-loading="loading" show-empty empty-text="暂无工单">
         <el-table-column prop="orderNo" label="工单号" width="180" />
         <el-table-column prop="title" label="标题" show-overflow-tooltip />
+        <el-table-column prop="categoryName" label="分类" width="100">
+          <template #default="{ row }">{{ row.categoryName || row.aiCategory || '-' }}</template>
+        </el-table-column>
         <el-table-column prop="statusLabel" label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="statusType(row.status)">{{ row.statusLabel }}</el-tag>
@@ -88,21 +90,39 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
-import { orderApi } from '@/api'
+import { ref, computed, onMounted } from 'vue'
+import { orderApi, statisticsApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 
 const userStore = useUserStore()
+const loading = ref(false)
 const recentOrders = ref([])
 const stats = ref({ pending: 0, processing: 0, completed: 0, total: 0 })
 
-async function fetchDashboard() {
-  // 获取最近5条工单
-  const res = await orderApi.list({ current: 1, size: 5 })
-  recentOrders.value = res.data.records
+const canHandleOrders = computed(() => {
+  const role = userStore.userInfo && userStore.userInfo.role
+  return role === 'WORKER' || role === 'ADMIN' || role === 'OPERATOR'
+})
 
-  // 统计数据 (根据实际API调整)
-  stats.value.total = res.data.total
+async function fetchDashboard() {
+  loading.value = true
+  try {
+    // 真实统计数据
+    const s = await statisticsApi.overview()
+    stats.value = {
+      pending: s.data.pending || 0,
+      processing: s.data.processing || 0,
+      completed: s.data.completed || 0,
+      total: s.data.total || 0
+    }
+    // 最近 5 条工单
+    const res = await orderApi.list({ current: 1, size: 5 })
+    recentOrders.value = res.data.records || []
+  } catch (e) {
+    // 拦截器已提示
+  } finally {
+    loading.value = false
+  }
 }
 
 function statusType(status) {
@@ -162,4 +182,3 @@ onMounted(fetchDashboard)
   margin-bottom: 20px;
 }
 </style>
-

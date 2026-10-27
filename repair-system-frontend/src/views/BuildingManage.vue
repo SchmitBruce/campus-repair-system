@@ -3,11 +3,11 @@
     <template #header>
       <div class="list-header">
         <span>楼栋管理</span>
-        <el-button type="primary" icon="Plus" @click="showAddDialog = true">添加楼栋</el-button>
+        <el-button type="primary" icon="Plus" @click="openAddDialog">添加楼栋</el-button>
       </div>
     </template>
 
-    <el-table :data="buildings" stripe>
+    <el-table :data="buildings" stripe v-loading="loading">
       <el-table-column prop="id" label="ID" width="60" />
       <el-table-column prop="name" label="楼栋名称" />
       <el-table-column prop="address" label="地址" show-overflow-tooltip />
@@ -29,15 +29,17 @@
       <el-table-column label="操作" width="150" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" size="small" @click="editBuilding(row)">编辑</el-button>
-          <el-button link type="danger" size="small" @click="deleteBuilding(row.id)">删除</el-button>
+          <el-button link type="danger" size="small" @click="deleteBuilding(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
 
+    <el-empty v-if="!loading && buildings.length === 0" description="暂无楼栋，点击右上角添加" />
+
     <!-- 添加/编辑对话框 -->
-    <el-dialog v-model="showAddDialog" title="添加楼栋" width="500px">
+    <el-dialog v-model="showDialog" :title="buildingForm.id ? '编辑楼栋' : '添加楼栋'" width="500px">
       <el-form :model="buildingForm" label-width="100px">
-        <el-form-item label="楼栋名称">
+        <el-form-item label="楼栋名称" required>
           <el-input v-model="buildingForm.name" placeholder="如: 3栋宿舍楼" />
         </el-form-item>
         <el-form-item label="地址">
@@ -58,10 +60,13 @@
         <el-form-item label="联系人电话">
           <el-input v-model="buildingForm.contact" placeholder="负责人联系电话" />
         </el-form-item>
+        <el-form-item label="状态">
+          <el-switch v-model="buildingForm.status" :active-value="1" :inactive-value="0" active-text="正常" inactive-text="停用" />
+        </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="showAddDialog = false">取消</el-button>
-        <el-button type="primary" @click="handleSaveBuilding">确定</el-button>
+        <el-button @click="showDialog = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="handleSaveBuilding">确定</el-button>
       </template>
     </el-dialog>
   </el-card>
@@ -70,8 +75,11 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { buildingApi } from '@/api'
 
-const showAddDialog = ref(false)
+const loading = ref(false)
+const saving = ref(false)
+const showDialog = ref(false)
 const buildings = ref([])
 
 const buildingForm = reactive({
@@ -80,7 +88,8 @@ const buildingForm = reactive({
   address: '',
   floors: 1,
   type: 'DORMITORY',
-  contact: ''
+  contact: '',
+  status: 1
 })
 
 const typeMap = {
@@ -91,36 +100,81 @@ const typeMap = {
   OTHER: '其他'
 }
 
-function editBuilding(building) {
-  Object.assign(buildingForm, building)
-  showAddDialog.value = true
-}
-
-async function deleteBuilding(id) {
-  await ElMessageBox.confirm('确定删除该楼栋吗？')
-  ElMessage.info('删除功能待实现')
-}
-
-async function handleSaveBuilding() {
-  // TODO: 调用后端 API
-  ElMessage.success('保存成功（需后端支持）')
-  showAddDialog.value = false
-  resetForm()
+async function fetchBuildings() {
+  loading.value = true
+  try {
+    const res = await buildingApi.list()
+    buildings.value = res.data || []
+  } catch (e) {
+    buildings.value = []
+  } finally {
+    loading.value = false
+  }
 }
 
 function resetForm() {
-  Object.assign(buildingForm, { id: null, name: '', address: '', floors: 1, type: 'DORMITORY', contact: '' })
+  Object.assign(buildingForm, { id: null, name: '', address: '', floors: 1, type: 'DORMITORY', contact: '', status: 1 })
 }
 
-// 模拟数据
-onMounted(() => {
-  buildings.value = [
-    { id: 1, name: '1栋男生宿舍', address: '东区', floors: 6, type: 'DORMITORY', contact: '13800001111', status: 1, createTime: '2024-09-01' },
-    { id: 2, name: '2栋女生宿舍', address: '东区', floors: 5, type: 'DORMITORY', contact: '13800002222', status: 1, createTime: '2024-09-01' },
-    { id: 3, name: '图书馆', address: '中心广场', floors: 4, type: 'CLASSROOM', contact: '13800003333', status: 1, createTime: '2024-09-01' },
-    { id: 4, name: '第一食堂', address: '南区', floors: 2, type: 'CANTEEN', contact: '13800004444', status: 1, createTime: '2024-09-01' }
-  ]
-})
+function openAddDialog() {
+  resetForm()
+  showDialog.value = true
+}
+
+function editBuilding(building) {
+  Object.assign(buildingForm, {
+    id: building.id,
+    name: building.name,
+    address: building.address,
+    floors: building.floors,
+    type: building.type,
+    contact: building.contact,
+    status: building.status
+  })
+  showDialog.value = true
+}
+
+async function handleSaveBuilding() {
+  if (!buildingForm.name) {
+    ElMessage.warning('请填写楼栋名称')
+    return
+  }
+  saving.value = true
+  try {
+    const payload = {
+      name: buildingForm.name,
+      address: buildingForm.address,
+      floors: buildingForm.floors,
+      type: buildingForm.type,
+      contact: buildingForm.contact,
+      status: buildingForm.status
+    }
+    if (buildingForm.id) {
+      await buildingApi.update(buildingForm.id, payload)
+    } else {
+      await buildingApi.create(payload)
+    }
+    ElMessage.success('保存成功')
+    showDialog.value = false
+    resetForm()
+    fetchBuildings()
+  } catch (e) {
+    // 拦截器已提示
+  } finally {
+    saving.value = false
+  }
+}
+
+async function deleteBuilding(building) {
+  try {
+    await ElMessageBox.confirm(`确定删除「${building.name}」吗？`, '警告', { type: 'warning' })
+    await buildingApi.delete(building.id)
+    ElMessage.success('删除成功')
+    fetchBuildings()
+  } catch (e) {}
+}
+
+onMounted(fetchBuildings)
 </script>
 
 <style scoped>
@@ -130,4 +184,3 @@ onMounted(() => {
   align-items: center;
 }
 </style>
-

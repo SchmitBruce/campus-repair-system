@@ -53,6 +53,9 @@
         </template>
       </el-table-column>
       <el-table-column prop="buildingName" label="位置" width="120" show-overflow-tooltip />
+      <el-table-column prop="workerName" label="维修人" width="100">
+        <template #default="{ row }">{{ row.workerName || '-' }}</template>
+      </el-table-column>
       <el-table-column prop="createTime" label="创建时间" width="170" />
       <el-table-column label="操作" width="100" fixed="right">
         <template #default="{ row }">
@@ -81,8 +84,10 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { orderApi } from '@/api'
+import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
+const userStore = useUserStore()
 const loading = ref(false)
 const orders = ref([])
 
@@ -98,17 +103,25 @@ const pagination = reactive({
 })
 
 async function fetchOrders() {
+  const userId = userStore.userInfo && userStore.userInfo.id
+  if (!userId) {
+    ElMessage.warning('登录信息已失效，请重新登录')
+    return
+  }
   loading.value = true
   try {
     const params = {
       current: pagination.current,
       size: pagination.size,
-      status: queryParams.status !== '' ? queryParams.status : undefined,
+      userId,
+      status: queryParams.status !== '' && queryParams.status !== null ? queryParams.status : undefined,
       keyword: queryParams.keyword || undefined
     }
     const res = await orderApi.list(params)
     orders.value = res.data.records
     pagination.total = res.data.total
+  } catch (e) {
+    // 错误提示已由 axios 拦截器统一处理
   } finally {
     loading.value = false
   }
@@ -124,10 +137,14 @@ function viewDetail(id) {
 }
 
 async function cancelOrder(id) {
-  await ElMessageBox.confirm('确定要取消该工单吗？', '提示', { type: 'warning' })
-  await orderApi.cancel(id)
-  ElMessage.success('已取消')
-  fetchOrders()
+  try {
+    await ElMessageBox.confirm('确定要取消该工单吗？', '提示', { type: 'warning' })
+    await orderApi.cancel(id)
+    ElMessage.success('已取消')
+    fetchOrders()
+  } catch (e) {
+    // 用户点击取消或接口报错
+  }
 }
 
 onMounted(fetchOrders)
@@ -146,4 +163,3 @@ onMounted(fetchOrders)
   justify-content: flex-end;
 }
 </style>
-

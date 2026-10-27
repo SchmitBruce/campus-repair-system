@@ -5,7 +5,6 @@ import com.repair.common.PageResult;
 import com.repair.entity.RepairOrder;
 import com.repair.service.IRepairOrderService;
 import com.repair.util.JwtUtil;
-import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,6 +36,7 @@ public class RepairOrderController {
 
     /**
      * GET /api/orders — 分页查询工单列表
+     * 支持 current/size/status/keyword/userId/workerId
      */
     @GetMapping
     public Result<PageResult<RepairOrder>> list(
@@ -44,6 +44,8 @@ public class RepairOrderController {
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) Long workerId,
             @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
 
         Map<String, Object> params = new HashMap<>();
@@ -51,6 +53,8 @@ public class RepairOrderController {
         params.put("size", size);
         params.put("status", status);
         params.put("keyword", keyword);
+        params.put("userId", userId);
+        params.put("workerId", workerId);
 
         PageResult<RepairOrder> result = orderService.pageOrders(params);
         return Result.success(result);
@@ -69,73 +73,84 @@ public class RepairOrderController {
      * PUT /api/orders/{id}/accept — 受理工单
      */
     @PutMapping("/{id}/accept")
-    public Result<Void> accept(@PathVariable Long id,
-                               @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
+    public Result<String> accept(@PathVariable Long id,
+                                 @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
         Long operatorId = extractUserId(authHeader);
         orderService.acceptOrder(id, operatorId);
-        return Result.success();
+        return Result.success("已受理");
     }
 
     /**
-     * PUT /api/orders/{id}/assign — 派单给维修人员
+     * PUT /api/orders/{id}/assign — 派单给维修人员（管理员/调度）
      */
     @PutMapping("/{id}/assign")
-    public Result<Void> assign(@PathVariable Long id,
-                               @RequestBody Map<String, Object> body,
-                               @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
+    public Result<String> assign(@PathVariable Long id,
+                                 @RequestBody Map<String, Object> body,
+                                 @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
         Long workerId = Long.valueOf(body.get("workerId").toString());
         String method = (String) body.get("method");
         orderService.assignWorker(id, workerId, method);
-        return Result.success();
+        return Result.success("派单成功");
+    }
+
+    /**
+     * PUT /api/orders/{id}/claim — 维修人员自行接单
+     */
+    @PutMapping("/{id}/claim")
+    public Result<String> claim(@PathVariable Long id,
+                                @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
+        Long workerId = extractUserId(authHeader);
+        orderService.claimOrder(id, workerId);
+        return Result.success("接单成功");
     }
 
     /**
      * PUT /api/orders/{id}/start — 开始处理
      */
     @PutMapping("/{id}/start")
-    public Result<Void> start(@PathVariable Long id,
-                              @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
+    public Result<String> start(@PathVariable Long id,
+                                @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
         Long workerId = extractUserId(authHeader);
         orderService.startProcess(id, workerId);
-        return Result.success();
+        return Result.success("已开始处理");
     }
 
     /**
      * PUT /api/orders/{id}/complete — 完成工单
      */
     @PutMapping("/{id}/complete")
-    public Result<Void> complete(@PathVariable Long id,
-                                 @RequestBody Map<String, Object> body,
-                                 @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
+    public Result<String> complete(@PathVariable Long id,
+                                   @RequestBody Map<String, Object> body,
+                                   @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
         Long workerId = extractUserId(authHeader);
         String remark = (String) body.get("remark");
         orderService.completeOrder(id, workerId, remark);
-        return Result.success();
+        return Result.success("工单已完成");
     }
 
     /**
      * PUT /api/orders/{id}/evaluate — 评价工单
      */
     @PutMapping("/{id}/evaluate")
-    public Result<Void> evaluate(@PathVariable Long id,
-                                 @RequestBody Map<String, Object> body,
-                                 @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
+    public Result<String> evaluate(@PathVariable Long id,
+                                   @RequestBody Map<String, Object> body,
+                                   @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
         Long userId = extractUserId(authHeader);
         Integer score = Integer.valueOf(body.get("score").toString());
         String comment = (String) body.get("comment");
         orderService.evaluateOrder(id, score, comment, userId);
-        return Result.success();
+        return Result.success("评价成功");
     }
 
     /**
      * PUT /api/orders/{id}/cancel — 取消工单
      */
     @PutMapping("/{id}/cancel")
-    public Result<Void> cancel(@PathVariable Long id,
-                               @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
+    public Result<String> cancel(@PathVariable Long id,
+                                 @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
         Long userId = extractUserId(authHeader);
         orderService.cancelOrder(id, userId);
-        return Result.success();
+        return Result.success("已取消");
     }
 
     /**
@@ -148,7 +163,7 @@ public class RepairOrderController {
     }
 
     /**
-     * GET /api/orders/ai/match — AI推荐维修人员
+     * GET /api/orders/ai/match — AI推荐维修人员（按当前负载排序）
      */
     @GetMapping("/ai/match")
     public Result<List<Map<String, Object>>> aiMatch(
@@ -168,4 +183,3 @@ public class RepairOrderController {
         return jwtUtil.getUserIdFromToken(authHeader.substring(7));
     }
 }
-

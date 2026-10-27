@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "vue.volar",
+    "vscjava.vscode-java-pack",
+    "redhat.java",
+    "vscjava.vscode-spring-boot-dashboard"
+  ]
+}

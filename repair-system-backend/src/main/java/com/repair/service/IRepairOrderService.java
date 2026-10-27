@@ -17,7 +17,7 @@ public interface IRepairOrderService extends IService<RepairOrder> {
     Long submitOrder(RepairOrder order, Long userId);
 
     /**
-     * 分页查询工单列表（按角色过滤）
+     * 分页查询工单列表（支持 userId / workerId / status / keyword 过滤）
      */
     PageResult<RepairOrder> pageOrders(Map<String, Object> params);
 
@@ -35,6 +35,11 @@ public interface IRepairOrderService extends IService<RepairOrder> {
      * 接单/派单
      */
     void assignWorker(Long orderId, Long workerId, String method);
+
+    /**
+     * 维修人员自行接单（待受理/已受理 → 处理中）
+     */
+    void claimOrder(Long orderId, Long workerId);
 
     /**
      * 开始处理
@@ -66,4 +71,3 @@ public interface IRepairOrderService extends IService<RepairOrder> {
      */
     List<Map<String, Object>> aiMatchWorkers(Long categoryId, Long buildingId);
 }
-

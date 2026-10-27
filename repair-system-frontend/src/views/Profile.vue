@@ -34,10 +34,10 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { reactive, ref, onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
-import { authApi } from '@/api'
+import { userApi } from '@/api'
 
 const userStore = useUserStore()
 const saving = ref(false)
@@ -49,22 +49,38 @@ const editForm = reactive({
   email: userStore.userInfo.email || ''
 })
 
+function syncFormFromStore() {
+  editForm.realName = userStore.userInfo.realName || ''
+  editForm.phone = userStore.userInfo.phone || ''
+  editForm.email = userStore.userInfo.email || ''
+}
+
 async function handleSave() {
+  if (!editForm.realName) {
+    ElMessage.warning('姓名不能为空')
+    return
+  }
   saving.value = true
   try {
-    // TODO: 调用 updateProfile API
-    ElMessage.success('保存成功（需后端支持）')
+    await userApi.updateProfile({ ...editForm })
+    // 重新拉取用户信息，同步 Pinia 与 localStorage
+    await userStore.fetchUserInfo()
+    syncFormFromStore()
+    ElMessage.success('保存成功')
   } catch (e) {
-    ElMessage.error(e.message || '保存失败')
+    // 拦截器已提示
   } finally {
     saving.value = false
   }
 }
 
-onMounted(() => {
-  editForm.realName = userStore.userInfo.realName || ''
-  editForm.phone = userStore.userInfo.phone || ''
-  editForm.email = userStore.userInfo.email || ''
+onMounted(async () => {
+  syncFormFromStore()
+  // 进入页面时刷新一次，确保显示最新资料
+  try {
+    await userStore.fetchUserInfo()
+    syncFormFromStore()
+  } catch (e) {}
 })
 </script>
 
@@ -73,4 +89,3 @@ onMounted(() => {
   margin-bottom: 20px;
 }
 </style>
-

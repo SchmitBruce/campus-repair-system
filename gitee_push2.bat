@@ -64,7 +64,7 @@ echo [2/4] Setting remote origin...
 
 REM ---------- step 3: commit ----------
 echo [3/4] Adding and committing files...
-"%GIT%" add -A
+"%GIT%" add repair-system-backend repair-system-frontend sql README.md .gitignore
 "%GIT%" commit -m "init: university campus repair system (Spring Boot + Vue3 + MySQL)"
 
 REM ---------- step 4: push ----------

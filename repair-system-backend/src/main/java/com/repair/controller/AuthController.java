@@ -37,6 +37,8 @@ public class AuthController {
                 new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysUser>()
                     .eq(SysUser::getUsername, username)
             );
+            // 不把密码哈希返回给前端
+            user.setPassword(null);
 
             Map<String, Object> data = new HashMap<>();
             data.put("token", token);
@@ -52,7 +54,7 @@ public class AuthController {
      * 注册新用户
      */
     @PostMapping("/register")
-    public Result<Void> register(@RequestBody SysUser user) {
+    public Result<String> register(@RequestBody SysUser user) {
         try {
             userService.register(user);
             return Result.success("注册成功");
@@ -79,6 +81,11 @@ public class AuthController {
         Claims claims = jwtUtil.parseToken(token);
         Long userId = Long.valueOf(claims.get("userId").toString());
         SysUser user = userService.getCurrentUser(userId);
+        if (user == null) {
+            return Result.error(401, "用户不存在");
+        }
+        // 不把密码哈希返回给前端
+        user.setPassword(null);
 
         Map<String, Object> data = new HashMap<>();
         data.put("userInfo", user);
@@ -91,8 +98,7 @@ public class AuthController {
      * 注销（前端删除本地Token即可，服务端可选做黑名单）
      */
     @PostMapping("/logout")
-    public Result<Void> logout() {
+    public Result<String> logout() {
         return Result.success("退出成功");
     }
 }
-

@@ -1,27 +1,39 @@
-# Dependencies
+# ===== 依赖与构建产物 =====
 node_modules/
-frontend/node_modules/
-backend/target/
+repair-system-frontend/node_modules/
+repair-system-frontend/dist/
+repair-system-frontend/test-artifacts/
+repair-system-backend/target/
+repair-system-backend/uploads/
+target/
+dist/
 *.class
+/package-lock.json
 
-# IDE
+# ===== 本地工具与运行时产物（不进仓库） =====
+tools/apache-maven-3.9.9/
+tools/maven.zip
+tools/classes/
+tools/*.log
+tools/test_upload.*
+tools/HashCheck.java
+tools/HashGen.java
+repair-system-frontend/.helper_test
+
+# ===== 环境与密钥 =====
+.env
+*.log
+
+# ===== IDE =====
 .idea/
-.vscode/
 *.iml
 *.ipr
 *.iws
 
-# Build output
-frontend/dist/
-
-# Environment & secrets
-.env
-*.log
-
-# OS files
+# ===== 操作系统 =====
 .DS_Store
 Thumbs.db
 
-# Compiled files
+# ===== Python =====
 *.pyc
 __pycache__/
