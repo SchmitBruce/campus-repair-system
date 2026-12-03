@@ -28,9 +28,9 @@ public interface ISysUserService extends IService<SysUser> {
     SysUser getCurrentUser(Long userId);
 
     /**
-     * 分页查询用户列表
+     * 分页查询用户列表（支持 role / status / keyword 过滤）
      */
-    PageResult<SysUser> pageUsers(int current, int size, String role);
+    PageResult<SysUser> pageUsers(int current, int size, String role, Integer status, String keyword);
 
     /**
      * 更新用户资料

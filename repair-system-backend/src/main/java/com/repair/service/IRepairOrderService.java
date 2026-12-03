@@ -37,6 +37,11 @@ public interface IRepairOrderService extends IService<RepairOrder> {
     void assignWorker(Long orderId, Long workerId, String method);
 
     /**
+     * 管理员派单/改派，并记录操作人
+     */
+    void assignWorker(Long orderId, Long workerId, String method, Long operatorId);
+
+    /**
      * 维修人员自行接单（待受理/已受理 → 处理中）
      */
     void claimOrder(Long orderId, Long workerId);

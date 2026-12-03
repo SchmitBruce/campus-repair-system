@@ -44,7 +44,6 @@
           <el-select v-model="form.role" placeholder="请选择身份" style="width: 100%">
             <el-option label="学生/教职工" value="STUDENT" />
             <el-option label="维修师傅" value="WORKER" />
-            <el-option label="业务管理员" value="OPERATOR" />
           </el-select>
         </el-form-item>
 
@@ -94,7 +93,7 @@ const validatePass2 = (rule, value, callback) => {
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
   realName: [{ required: true, message: '请输入真实姓名', trigger: 'blur' }],
-  phone: [{ pattern: /^1[3-9]\\d{9}$/, message: '请输入正确的手机号', trigger: 'blur' }],
+  phone: [{ pattern: /^1[3-9]\d{9}$/, message: '请输入正确的手机号', trigger: 'blur' }],
   password: [
     { required: true, message: '请设置密码', trigger: 'blur' },
     { min: 6, message: '密码长度至少6位', trigger: 'blur' }

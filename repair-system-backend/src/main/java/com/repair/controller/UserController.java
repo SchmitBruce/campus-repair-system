@@ -1,12 +1,11 @@
 package com.repair.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.repair.common.AuthContext;
 import com.repair.common.PageResult;
+import com.repair.common.RequireRole;
 import com.repair.common.Result;
 import com.repair.entity.SysUser;
 import com.repair.service.ISysUserService;
-import com.repair.util.JwtUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,45 +20,25 @@ import java.util.Map;
 public class UserController {
 
     private final ISysUserService userService;
-    private final JwtUtil jwtUtil;
 
     /**
      * GET /api/users — 分页查询用户（支持 role / status / keyword 过滤）
      */
+    @RequireRole({"ADMIN"})
     @GetMapping
     public Result<PageResult<SysUser>> page(@RequestParam(defaultValue = "1") int current,
                                             @RequestParam(defaultValue = "10") int size,
                                             @RequestParam(required = false) String role,
                                             @RequestParam(required = false) Integer status,
                                             @RequestParam(required = false) String keyword) {
-        Page<SysUser> page = new Page<>(current, size);
-        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
-        if (role != null && !role.isEmpty()) {
-            wrapper.eq(SysUser::getRole, role);
-        }
-        if (status != null) {
-            wrapper.eq(SysUser::getStatus, status);
-        }
-        if (keyword != null && !keyword.isEmpty()) {
-            wrapper.and(w -> w.like(SysUser::getUsername, keyword)
-                    .or().like(SysUser::getRealName, keyword));
-        }
-        wrapper.orderByDesc(SysUser::getCreateTime);
-
-        Page<SysUser> result = userService.page(page, wrapper);
-
-        // 不要把密码哈希返回给前端
-        for (SysUser u : result.getRecords()) {
-            u.setPassword(null);
-        }
-
-        return Result.success(PageResult.of(result.getRecords(), result.getTotal(),
-                result.getCurrent(), result.getSize()));
+        // 分页与过滤逻辑统一由 Service 处理
+        return Result.success(userService.pageUsers(current, size, role, status, keyword));
     }
 
     /**
-     * POST /api/users — 新增用户（管理员使用，密码会被 BCrypt 加密）
+     * POST /api/users — 新增用户（管理员专属，可创建 STUDENT / WORKER / ADMIN 账号）
      */
+    @RequireRole({"ADMIN"})
     @PostMapping
     public Result<String> create(@RequestBody SysUser user) {
         try {
@@ -71,12 +50,12 @@ public class UserController {
     }
 
     /**
-     * PUT /api/users/profile — 修改当前登录用户资料
+     * PUT /api/users/profile — 修改当前登录用户资料（三端均可操作）
      */
     @PutMapping("/profile")
-    public Result<String> updateProfile(@RequestBody Map<String, Object> data,
-                                        @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
-        Long userId = extractUserId(authHeader);
+    public Result<String> updateProfile(@RequestBody Map<String, Object> data) {
+        // 身份由鉴权拦截器写入 AuthContext，无需再从请求头重复解析
+        Long userId = AuthContext.getUserId();
         userService.updateProfile(userId, data);
         return Result.success("保存成功");
     }
@@ -84,6 +63,7 @@ public class UserController {
     /**
      * PUT /api/users/{id}/status — 启用 / 禁用用户
      */
+    @RequireRole({"ADMIN"})
     @PutMapping("/{id}/status")
     public Result<String> toggleStatus(@PathVariable Long id, @RequestParam Integer status) {
         SysUser user = userService.getById(id);
@@ -98,16 +78,10 @@ public class UserController {
     /**
      * DELETE /api/users/{id} — 逻辑删除用户
      */
+    @RequireRole({"ADMIN"})
     @DeleteMapping("/{id}")
     public Result<String> delete(@PathVariable Long id) {
         userService.removeById(id);
         return Result.success("删除成功");
-    }
-
-    private Long extractUserId(String authHeader) {
-        if (authHeader.isEmpty() || !authHeader.startsWith("Bearer ")) {
-            throw new RuntimeException("未提供认证Token");
-        }
-        return jwtUtil.getUserIdFromToken(authHeader.substring(7));
     }
 }

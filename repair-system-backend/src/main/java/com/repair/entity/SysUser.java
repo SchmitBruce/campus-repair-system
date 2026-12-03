@@ -1,6 +1,7 @@
 package com.repair.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 import java.time.LocalDateTime;
 
@@ -16,6 +17,10 @@ public class SysUser {
 
     private String username;
 
+    /**
+     * 密码：反序列化（注册/登录）可写入，序列化返回给前端时自动忽略。
+     */
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
 
     private String realName;

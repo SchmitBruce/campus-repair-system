@@ -46,21 +46,47 @@
         <span>快捷操作</span>
       </template>
       <el-row :gutter="16">
-        <el-col :span="8">
-          <el-button type="primary" plain icon="DocumentAdd" size="large" @click="$router.push('/order-submit')">
-            提交报修
-          </el-button>
-        </el-col>
-        <el-col :span="8">
-          <el-button type="success" plain icon="List" size="large" @click="$router.push('/my-orders')">
-            查看工单
-          </el-button>
-        </el-col>
-        <el-col :span="8">
-          <el-button v-if="canHandleOrders" type="warning" plain icon="Tools" size="large" @click="$router.push('/worker-orders')">
-            维修接单
-          </el-button>
-        </el-col>
+        <!-- 学生/教职工：提交报修、我的工单 -->
+        <template v-if="isStudent">
+          <el-col :span="12">
+            <el-button type="primary" plain icon="DocumentAdd" size="large" class="shortcut-btn" @click="$router.push('/order-submit')">
+              提交报修
+            </el-button>
+          </el-col>
+          <el-col :span="12">
+            <el-button type="success" plain icon="List" size="large" class="shortcut-btn" @click="$router.push('/my-orders')">
+              我的工单
+            </el-button>
+          </el-col>
+        </template>
+
+        <!-- 维修人员：维修接单大厅 -->
+        <template v-else-if="isWorker">
+          <el-col :span="24">
+            <el-button type="warning" plain icon="Tools" size="large" class="shortcut-btn" @click="$router.push('/worker-orders')">
+              维修接单大厅
+            </el-button>
+          </el-col>
+        </template>
+
+        <!-- 管理员：工单调度管理、用户管理、统计分析 -->
+        <template v-else-if="isAdmin">
+          <el-col :span="8">
+            <el-button type="primary" plain icon="List" size="large" class="shortcut-btn" @click="$router.push('/my-orders')">
+              工单调度管理
+            </el-button>
+          </el-col>
+          <el-col :span="8">
+            <el-button type="success" plain icon="User" size="large" class="shortcut-btn" @click="$router.push('/admin-users')">
+              用户管理
+            </el-button>
+          </el-col>
+          <el-col :span="8">
+            <el-button type="warning" plain icon="DataAnalysis" size="large" class="shortcut-btn" @click="$router.push('/statistics')">
+              统计分析
+            </el-button>
+          </el-col>
+        </template>
       </el-row>
     </el-card>
 
@@ -69,7 +95,7 @@
       <template #header>
         <div class="card-header">
           <span>最新工单</span>
-          <el-button text @click="$router.push('/my-orders')">查看全部 →</el-button>
+          <el-button text @click="$router.push(recentOrdersPath)">查看全部 →</el-button>
         </div>
       </template>
       <el-table :data="recentOrders" stripe v-loading="loading" show-empty empty-text="暂无工单">
@@ -99,10 +125,13 @@ const loading = ref(false)
 const recentOrders = ref([])
 const stats = ref({ pending: 0, processing: 0, completed: 0, total: 0 })
 
-const canHandleOrders = computed(() => {
-  const role = userStore.userInfo && userStore.userInfo.role
-  return role === 'WORKER' || role === 'ADMIN' || role === 'OPERATOR'
-})
+// 三端角色：学生/教职工、维修人员、管理员
+const isStudent = computed(() => userStore.role === 'STUDENT')
+const isWorker = computed(() => userStore.role === 'WORKER')
+const isAdmin = computed(() => userStore.role === 'ADMIN')
+
+// “查看全部”去向：维修人员进入接单大厅，其余进入工单列表
+const recentOrdersPath = computed(() => (isWorker.value ? '/worker-orders' : '/my-orders'))
 
 async function fetchDashboard() {
   loading.value = true
@@ -180,5 +209,9 @@ onMounted(fetchDashboard)
 
 .shortcut-card {
   margin-bottom: 20px;
+}
+
+.shortcut-btn {
+  width: 100%;
 }
 </style>

@@ -1,10 +1,8 @@
 package com.repair.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.repair.common.Result;
 import com.repair.entity.Notification;
-import com.repair.mapper.NotificationMapper;
+import com.repair.service.INotificationService;
 import com.repair.util.JwtUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -21,7 +19,10 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class NotificationController {
 
-    private final NotificationMapper notificationMapper;
+    /** 通知列表最多返回条数 */
+    private static final int LATEST_LIMIT = 50;
+
+    private final INotificationService notificationService;
     private final JwtUtil jwtUtil;
 
     /**
@@ -30,13 +31,8 @@ public class NotificationController {
     @GetMapping
     public Result<List<Notification>> list(
             @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
-        Long userId = extractUserId(authHeader);
-        List<Notification> list = notificationMapper.selectList(
-                new LambdaQueryWrapper<Notification>()
-                        .eq(Notification::getUserId, userId)
-                        .orderByDesc(Notification::getCreateTime)
-                        .last("limit 50"));
-        return Result.success(list);
+        Long userId = jwtUtil.extractUserId(authHeader);
+        return Result.success(notificationService.listLatestByUser(userId, LATEST_LIMIT));
     }
 
     /**
@@ -45,13 +41,9 @@ public class NotificationController {
     @GetMapping("/unread-count")
     public Result<Map<String, Object>> unreadCount(
             @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
-        Long userId = extractUserId(authHeader);
-        long count = notificationMapper.selectCount(
-                new LambdaQueryWrapper<Notification>()
-                        .eq(Notification::getUserId, userId)
-                        .eq(Notification::getIsRead, 0));
+        Long userId = jwtUtil.extractUserId(authHeader);
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("count", count);
+        data.put("count", notificationService.countUnread(userId));
         return Result.success(data);
     }
 
@@ -61,13 +53,10 @@ public class NotificationController {
     @PutMapping("/{id}/read")
     public Result<String> markRead(@PathVariable Long id,
                                    @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
-        Long userId = extractUserId(authHeader);
-        Notification n = notificationMapper.selectById(id);
-        if (n == null || !userId.equals(n.getUserId())) {
+        Long userId = jwtUtil.extractUserId(authHeader);
+        if (!notificationService.markRead(userId, id)) {
             return Result.error("通知不存在");
         }
-        n.setIsRead(1);
-        notificationMapper.updateById(n);
         return Result.success("已读");
     }
 
@@ -77,19 +66,8 @@ public class NotificationController {
     @PutMapping("/read-all")
     public Result<String> markAllRead(
             @RequestHeader(value = "Authorization", defaultValue = "") String authHeader) {
-        Long userId = extractUserId(authHeader);
-        notificationMapper.update(null,
-                new LambdaUpdateWrapper<Notification>()
-                        .eq(Notification::getUserId, userId)
-                        .eq(Notification::getIsRead, 0)
-                        .set(Notification::getIsRead, 1));
+        Long userId = jwtUtil.extractUserId(authHeader);
+        notificationService.markAllRead(userId);
         return Result.success("全部已读");
-    }
-
-    private Long extractUserId(String authHeader) {
-        if (authHeader.isEmpty() || !authHeader.startsWith("Bearer ")) {
-            throw new RuntimeException("未提供认证Token");
-        }
-        return jwtUtil.getUserIdFromToken(authHeader.substring(7));
     }
 }

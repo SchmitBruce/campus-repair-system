@@ -1,0 +1,13 @@
+# MySQL 配置文件：需要连接外部 MySQL 时，通过 --spring.profiles.active=mysql 启用
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/repair_system?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: "123456"
+  sql:
+    init:
+      mode: never
+  h2:
+    console:
+      enabled: false

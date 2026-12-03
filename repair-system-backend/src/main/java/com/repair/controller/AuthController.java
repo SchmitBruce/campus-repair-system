@@ -37,8 +37,7 @@ public class AuthController {
                 new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysUser>()
                     .eq(SysUser::getUsername, username)
             );
-            // 不把密码哈希返回给前端
-            user.setPassword(null);
+            // 密码字段已标记 WRITE_ONLY，序列化时自动忽略
 
             Map<String, Object> data = new HashMap<>();
             data.put("token", token);
@@ -51,10 +50,17 @@ public class AuthController {
 
     /**
      * POST /api/auth/register
-     * 注册新用户
+     * 公开注册接口，仅允许注册学生或维修人员，防止越权注册管理员
      */
     @PostMapping("/register")
     public Result<String> register(@RequestBody SysUser user) {
+        String role = user.getRole();
+        if (role == null || role.trim().isEmpty()) {
+            // 未指定角色时默认学生
+            user.setRole("STUDENT");
+        } else if (!"STUDENT".equals(role) && !"WORKER".equals(role)) {
+            return Result.error(403, "仅支持注册学生或维修人员账号");
+        }
         try {
             userService.register(user);
             return Result.success("注册成功");
@@ -84,8 +90,7 @@ public class AuthController {
         if (user == null) {
             return Result.error(401, "用户不存在");
         }
-        // 不把密码哈希返回给前端
-        user.setPassword(null);
+        // 密码字段已标记 WRITE_ONLY，序列化时自动忽略
 
         Map<String, Object> data = new HashMap<>();
         data.put("userInfo", user);

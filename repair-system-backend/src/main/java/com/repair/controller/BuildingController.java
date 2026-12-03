@@ -1,9 +1,9 @@
 package com.repair.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.repair.common.RequireRole;
 import com.repair.common.Result;
 import com.repair.entity.Building;
-import com.repair.mapper.BuildingMapper;
+import com.repair.service.IBuildingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,27 +17,22 @@ import java.util.List;
 @RequiredArgsConstructor
 public class BuildingController {
 
-    private final BuildingMapper buildingMapper;
+    private final IBuildingService buildingService;
 
     /**
-     * GET /api/buildings — 楼栋列表（可按状态过滤）
+     * GET /api/buildings — 楼栋列表（三端登录可查）
      */
     @GetMapping
     public Result<List<Building>> list(@RequestParam(required = false) Integer status) {
-        LambdaQueryWrapper<Building> wrapper = new LambdaQueryWrapper<>();
-        if (status != null) {
-            wrapper.eq(Building::getStatus, status);
-        }
-        wrapper.orderByAsc(Building::getSortOrder).orderByAsc(Building::getId);
-        return Result.success(buildingMapper.selectList(wrapper));
+        return Result.success(buildingService.listBuildings(status));
     }
 
     /**
-     * GET /api/buildings/{id} — 楼栋详情
+     * GET /api/buildings/{id} — 楼栋详情（三端登录可查）
      */
     @GetMapping("/{id}")
     public Result<Building> detail(@PathVariable Long id) {
-        Building building = buildingMapper.selectById(id);
+        Building building = buildingService.getBuilding(id);
         if (building == null) {
             return Result.error("楼栋不存在");
         }
@@ -45,36 +40,31 @@ public class BuildingController {
     }
 
     /**
-     * POST /api/buildings — 新增楼栋
+     * POST /api/buildings — 新增楼栋（管理员专属）
      */
+    @RequireRole({"ADMIN"})
     @PostMapping
     public Result<Long> create(@RequestBody Building building) {
-        if (building.getStatus() == null) {
-            building.setStatus(1);
-        }
-        if (building.getSortOrder() == null) {
-            building.setSortOrder(0);
-        }
-        buildingMapper.insert(building);
-        return Result.success(building.getId());
+        return Result.success(buildingService.createBuilding(building));
     }
 
     /**
-     * PUT /api/buildings/{id} — 修改楼栋
+     * PUT /api/buildings/{id} — 修改楼栋（管理员专属）
      */
+    @RequireRole({"ADMIN"})
     @PutMapping("/{id}")
     public Result<String> update(@PathVariable Long id, @RequestBody Building building) {
-        building.setId(id);
-        buildingMapper.updateById(building);
+        buildingService.updateBuilding(id, building);
         return Result.success("保存成功");
     }
 
     /**
-     * DELETE /api/buildings/{id} — 逻辑删除楼栋
+     * DELETE /api/buildings/{id} — 逻辑删除楼栋（管理员专属）
      */
+    @RequireRole({"ADMIN"})
     @DeleteMapping("/{id}")
     public Result<String> delete(@PathVariable Long id) {
-        buildingMapper.deleteById(id);
+        buildingService.deleteBuilding(id);
         return Result.success("删除成功");
     }
 }

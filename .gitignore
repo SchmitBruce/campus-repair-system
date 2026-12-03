@@ -37,3 +37,12 @@ Thumbs.db
 # ===== Python =====
 *.pyc
 __pycache__/
+
+# ===== 毕业论文文档与本地运行数据（不进代码仓库） =====
+*.docx
+_docx_work/
+thesis-templates/
+docs/
+毕业论文写作指导.md
+repair-system-backend/data/
+tools/SeedCampusRepairOrders.java

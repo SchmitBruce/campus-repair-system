@@ -65,11 +65,17 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     }
 
     @Override
-    public PageResult<SysUser> pageUsers(int current, int size, String role) {
+    public PageResult<SysUser> pageUsers(int current, int size, String role, Integer status, String keyword) {
         Page<SysUser> page = new Page<>(current, size);
         LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<SysUser>()
                 .eq(role != null && !role.isEmpty(), SysUser::getRole, role)
-                .orderByDesc(SysUser::getCreateTime);
+                .eq(status != null, SysUser::getStatus, status);
+        // 关键字同时匹配用户名与真实姓名
+        if (keyword != null && !keyword.isEmpty()) {
+            wrapper.and(w -> w.like(SysUser::getUsername, keyword)
+                    .or().like(SysUser::getRealName, keyword));
+        }
+        wrapper.orderByDesc(SysUser::getCreateTime);
         Page<SysUser> result = this.page(page, wrapper);
         return PageResult.of(result.getRecords(), result.getTotal(), result.getCurrent(), result.getSize());
     }

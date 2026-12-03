@@ -52,6 +52,34 @@ public class JwtUtil {
     }
 
     /**
+     * 从 Authorization 请求头中提取用户ID。
+     * 请求头必须为 "Bearer xxx" 格式，否则视为未登录。
+     */
+    public Long extractUserId(String authHeader) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            return getUserIdFromToken(authHeader.substring(7));
+        }
+        throw new RuntimeException("未登录或Token无效");
+    }
+
+    /**
+     * 从 Authorization 请求头中提取用户角色。
+     * 请求头不是 "Bearer xxx" 格式或解析失败时返回 null，不抛异常。
+     */
+    public String extractRole(String authHeader) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            try {
+                Claims claims = parseToken(authHeader.substring(7));
+                return claims.get("role") != null ? claims.get("role").toString() : null;
+            } catch (Exception e) {
+                // Token 非法或已过期，视为无身份
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
      * 验证 Token 是否有效
      */
     public boolean validateToken(String token) {

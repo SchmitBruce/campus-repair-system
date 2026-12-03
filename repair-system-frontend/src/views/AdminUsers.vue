@@ -12,7 +12,6 @@
         <el-select v-model="queryParams.role" placeholder="全部" clearable @change="handleSearch">
           <el-option label="学生" value="STUDENT" />
           <el-option label="维修师傅" value="WORKER" />
-          <el-option label="业务管理员" value="OPERATOR" />
           <el-option label="系统管理员" value="ADMIN" />
         </el-select>
       </el-form-item>
@@ -91,7 +90,6 @@
           <el-select v-model="addForm.role" style="width: 100%">
             <el-option label="学生" value="STUDENT" />
             <el-option label="维修师傅" value="WORKER" />
-            <el-option label="业务管理员" value="OPERATOR" />
             <el-option label="系统管理员" value="ADMIN" />
           </el-select>
         </el-form-item>
@@ -118,9 +116,10 @@ const queryParams = reactive({ role: '', status: '', keyword: '' })
 const pagination = reactive({ current: 1, size: 10, total: 0 })
 const addForm = reactive({ username: '', password: '', realName: '', phone: '', role: 'STUDENT' })
 
-const roleMap = { STUDENT: '学生', WORKER: '维修师傅', OPERATOR: '管理员', ADMIN: '超级管理员' }
+// 角色仅保留学生/教职工、维修师傅、管理员三种
+const roleMap = { STUDENT: '学生', WORKER: '维修师傅', ADMIN: '管理员' }
 function roleTagType(role) {
-  const map = { STUDENT: 'info', WORKER: 'warning', OPERATOR: 'success', ADMIN: 'danger' }
+  const map = { STUDENT: 'info', WORKER: 'warning', ADMIN: 'danger' }
   return map[role] || 'info'
 }
 

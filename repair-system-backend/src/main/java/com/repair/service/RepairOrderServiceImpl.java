@@ -3,7 +3,10 @@ package com.repair.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.repair.common.AuthContext;
+import com.repair.common.OrderStatus;
 import com.repair.common.PageResult;
+import com.repair.common.PriorityLevel;
 import com.repair.entity.Building;
 import com.repair.entity.RepairCategory;
 import com.repair.entity.RepairOrder;
@@ -13,10 +16,7 @@ import com.repair.mapper.RepairOrderMapper;
 import com.repair.mapper.RepairCategoryMapper;
 import com.repair.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -33,16 +33,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
     private final RepairCategoryMapper repairCategoryMapper;
     private final BuildingMapper buildingMapper;
     private final AuditService auditService;
-    private final RestTemplate restTemplate;
-
-    @Value("${ai.service-url}")
-    private String aiServiceUrl;
-
-    @Value("${ai.nlu-path}")
-    private String nluPath;
-
-    @Value("${ai.matcher-path}")
-    private String matcherPath;
+    private final IAiDispatchService aiDispatchService;
 
     @Override
     public Long submitOrder(RepairOrder order, Long userId) {
@@ -51,7 +42,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
                 + String.format("%04d", this.count() + 1);
         order.setOrderNo(orderNo);
         order.setUserId(userId);
-        order.setStatus(0); // 待受理
+        order.setStatus(OrderStatus.PENDING.getCode()); // 待受理
         order.setCreateTime(LocalDateTime.now());
 
         // AI自动分类（优先调用外部AI，失败则使用内置规则）
@@ -63,9 +54,9 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
             );
         }
 
-        // 默认优先级为普通
+        // 默认优先级为一般
         if (order.getPriorityLevel() == null) {
-            order.setPriorityLevel(1);
+            order.setPriorityLevel(PriorityLevel.LOW.getCode());
         }
 
         this.save(order);
@@ -101,6 +92,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
         String keyword = str(params.get("keyword"));
         String userId = str(params.get("userId"));
         String workerId = str(params.get("workerId"));
+        String workerScopeUserId = str(params.get("workerScopeUserId"));
 
         LambdaQueryWrapper<RepairOrder> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(RepairOrder::getDeleted, 0)
@@ -109,7 +101,18 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
         if (userId != null && !userId.isEmpty()) {
             wrapper.eq(RepairOrder::getUserId, Long.valueOf(userId));
         }
-        if (workerId != null && !workerId.isEmpty()) {
+        // 维修工视角：本人负责的工单 + 可接单的未指派工单；显式指定 workerId 时强制为本人
+        if (workerScopeUserId != null && !workerScopeUserId.isEmpty()) {
+            Long scopeWorkerId = Long.valueOf(workerScopeUserId);
+            if (workerId != null && !workerId.isEmpty()) {
+                wrapper.eq(RepairOrder::getWorkerId, scopeWorkerId);
+            } else {
+                wrapper.and(w -> w.eq(RepairOrder::getWorkerId, scopeWorkerId)
+                        .or(x -> x.isNull(RepairOrder::getWorkerId)
+                                .in(RepairOrder::getStatus,
+                                        OrderStatus.PENDING.getCode(), OrderStatus.ACCEPTED.getCode())));
+            }
+        } else if (workerId != null && !workerId.isEmpty()) {
             wrapper.eq(RepairOrder::getWorkerId, Long.valueOf(workerId));
         }
         if (status != null && !status.isEmpty()) {
@@ -148,10 +151,10 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
     @Override
     public void acceptOrder(Long orderId, Long operatorId) {
         RepairOrder order = this.getById(orderId);
-        if (order == null || order.getStatus() != 0) {
+        if (order == null || order.getStatus() != OrderStatus.PENDING.getCode()) {
             throw new RuntimeException("工单状态不正确");
         }
-        order.setStatus(1); // 已受理
+        order.setStatus(OrderStatus.ACCEPTED.getCode()); // 已受理
         order.setAcceptTime(LocalDateTime.now());
         this.updateById(order);
 
@@ -162,21 +165,54 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
 
     @Override
     public void assignWorker(Long orderId, Long workerId, String method) {
+        // 兼容旧调用：无操作人时由服务层回退为维修工本人
+        assignWorker(orderId, workerId, method, null);
+    }
+
+    @Override
+    public void assignWorker(Long orderId, Long workerId, String method, Long operatorId) {
         RepairOrder order = this.getById(orderId);
         if (order == null) {
             throw new RuntimeException("工单不存在");
         }
+
+        // 已完成/已评价/已取消的终态工单不再允许指派
+        int status = order.getStatus() == null ? -1 : order.getStatus();
+        if (status == OrderStatus.COMPLETED.getCode()
+                || status == OrderStatus.EVALUATED.getCode()
+                || status == OrderStatus.CANCELLED.getCode()) {
+            throw new RuntimeException("当前状态的工单不允许指派维修人员");
+        }
+
+        // 校验目标维修人员：存在、状态正常、角色为维修工
+        SysUser worker = sysUserMapper.selectById(workerId);
+        if (worker == null || worker.getStatus() == null || worker.getStatus() != 1
+                || !"WORKER".equals(worker.getRole())) {
+            throw new RuntimeException("指定的维修人员不存在或不可用");
+        }
+
+        // 记录原维修人姓名，用于操作日志的变更前取值
+        String oldWorkerName = "未指派";
+        if (order.getWorkerId() != null) {
+            SysUser oldWorker = sysUserMapper.selectById(order.getWorkerId());
+            oldWorkerName = oldWorker == null
+                    ? String.valueOf(order.getWorkerId())
+                    : oldWorker.getRealName();
+        }
+
         order.setWorkerId(workerId);
-        order.setDispatchMethod(method != null ? method : "MANUAL");
-        if (order.getStatus() == 0) {
-            order.setStatus(1); // 已受理
+        order.setDispatchMethod(method != null && !method.isEmpty() ? method : "MANUAL");
+        if (status == OrderStatus.PENDING.getCode()) {
+            order.setStatus(OrderStatus.ACCEPTED.getCode()); // 已受理
             order.setAcceptTime(LocalDateTime.now());
         }
         this.updateById(order);
 
-        SysUser worker = sysUserMapper.selectById(workerId);
-        String workerName = worker == null ? String.valueOf(workerId) : worker.getRealName();
-        auditService.log(orderId, workerId, "DISPATCH", "未指派", workerName, "派单给 " + workerName);
+        // 操作人优先取当前管理员，未提供时回退为维修工本人
+        Long logOperatorId = operatorId != null ? operatorId : workerId;
+        String workerName = worker.getRealName();
+        auditService.log(orderId, logOperatorId, "DISPATCH", oldWorkerName, workerName,
+                "派单给 " + workerName);
         auditService.notify(workerId, "ORDER_ASSIGNED", "新工单指派",
                 "工单 " + order.getOrderNo() + " 已指派给您", orderId);
         auditService.notify(order.getUserId(), "STATUS_CHANGED", "已安排维修人员",
@@ -189,19 +225,20 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
         if (order == null) {
             throw new RuntimeException("工单不存在");
         }
-        if (order.getStatus() != 0 && order.getStatus() != 1) {
+        if (order.getStatus() != OrderStatus.PENDING.getCode()
+                && order.getStatus() != OrderStatus.ACCEPTED.getCode()) {
             throw new RuntimeException("该工单已被接单或已结束");
         }
         if (order.getWorkerId() != null && !order.getWorkerId().equals(workerId)) {
             throw new RuntimeException("该工单已指派给其他维修人员");
         }
-        String oldStatus = statusLabel(order.getStatus());
+        String oldStatus = OrderStatus.labelOf(order.getStatus());
         order.setWorkerId(workerId);
         order.setDispatchMethod("SELF");
         if (order.getAcceptTime() == null) {
             order.setAcceptTime(LocalDateTime.now());
         }
-        order.setStatus(2); // 处理中
+        order.setStatus(OrderStatus.PROCESSING.getCode()); // 处理中
         order.setStartTime(LocalDateTime.now());
         this.updateById(order);
 
@@ -218,8 +255,12 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
         if (order == null) {
             throw new RuntimeException("工单不存在");
         }
-        String oldStatus = statusLabel(order.getStatus());
-        order.setStatus(2); // 处理中
+        // 水平越权校验：只能操作指派给本人的工单
+        if (workerId == null || !workerId.equals(order.getWorkerId())) {
+            throw new RuntimeException("无权限操作非本人负责的工单");
+        }
+        String oldStatus = OrderStatus.labelOf(order.getStatus());
+        order.setStatus(OrderStatus.PROCESSING.getCode()); // 处理中
         order.setStartTime(LocalDateTime.now());
         this.updateById(order);
 
@@ -234,7 +275,11 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
         if (order == null) {
             throw new RuntimeException("工单不存在");
         }
-        order.setStatus(3); // 已完成
+        // 水平越权校验：只能完成指派给本人的工单
+        if (workerId == null || !workerId.equals(order.getWorkerId())) {
+            throw new RuntimeException("无权限操作非本人负责的工单");
+        }
+        order.setStatus(OrderStatus.COMPLETED.getCode()); // 已完成
         order.setCompleteTime(LocalDateTime.now());
         if (remark != null && !remark.isEmpty()) {
             order.setDispatchRemark(remark);
@@ -250,13 +295,17 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
     @Override
     public void evaluateOrder(Long orderId, Integer score, String comment, Long userId) {
         RepairOrder order = this.getById(orderId);
-        if (order == null || order.getStatus() != 3) {
+        if (order == null || order.getStatus() != OrderStatus.COMPLETED.getCode()) {
             throw new RuntimeException("工单状态不能评价");
+        }
+        // 水平越权校验：只能评价自己发起的工单
+        if (userId == null || !userId.equals(order.getUserId())) {
+            throw new RuntimeException("无权限评价他人工单");
         }
         order.setEvaluationScore(score);
         order.setEvaluationComment(comment);
         order.setEvaluateTime(LocalDateTime.now());
-        order.setStatus(4); // 已评价
+        order.setStatus(OrderStatus.EVALUATED.getCode()); // 已评价
         this.updateById(order);
 
         auditService.log(orderId, userId, "COMMENT", "已完成", "已评价",
@@ -273,10 +322,15 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
         if (order == null) {
             throw new RuntimeException("工单不存在");
         }
-        if (order.getStatus() != 0) {
+        if (order.getStatus() != OrderStatus.PENDING.getCode()) {
             throw new RuntimeException("只有待受理的工单才能取消");
         }
-        order.setStatus(5); // 已取消
+        // 水平越权校验：学生只能取消本人发起的工单，管理员不受限
+        if ("STUDENT".equals(AuthContext.getRole())
+                && (userId == null || !userId.equals(order.getUserId()))) {
+            throw new RuntimeException("无权限取消他人工单");
+        }
+        order.setStatus(OrderStatus.CANCELLED.getCode()); // 已取消
         this.updateById(order);
 
         auditService.log(orderId, userId, "STATUS_CHANGE", "待受理", "已取消", "报修人取消工单");
@@ -288,95 +342,14 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
 
     @Override
     public Map<String, Object> aiClassify(String description) {
-        try {
-            Map<String, Object> requestBody = new HashMap<>();
-            requestBody.put("input", description);
-            requestBody.put("categories", Arrays.asList(
-                "水电维修", "家具家电", "网络设施", "建筑维护", "消防安全"
-            ));
-
-            ResponseEntity<Map> response = restTemplate.postForEntity(
-                aiServiceUrl + nluPath,
-                requestBody,
-                Map.class
-            );
-
-            if (response.getBody() != null) {
-                return response.getBody();
-            }
-        } catch (Exception e) {
-            System.out.println("AI服务不可用，使用内置规则: " + e.getMessage());
-        }
-
-        return classifyByKeywords(description);
-    }
-
-    private Map<String, Object> classifyByKeywords(String description) {
-        Map<String, Object> result = new LinkedHashMap<>();
-        String lowerDesc = description.toLowerCase();
-
-        if (lowerDesc.contains("漏") || lowerDesc.contains("水") || lowerDesc.contains("管道") ||
-            lowerDesc.contains("水龙头") || lowerDesc.contains("马桶") || lowerDesc.contains("水管")) {
-            result.put("category", "水电维修");
-            result.put("confidence", 0.85);
-        } else if (lowerDesc.contains("电") || lowerDesc.contains("灯") || lowerDesc.contains("插座") ||
-                   lowerDesc.contains("开关") || lowerDesc.contains("漏电")) {
-            result.put("category", "水电维修");
-            result.put("confidence", 0.80);
-        } else if (lowerDesc.contains("床") || lowerDesc.contains("桌椅") || lowerDesc.contains("柜") ||
-                   lowerDesc.contains("空调") || lowerDesc.contains("冰箱") || lowerDesc.contains("洗衣机")) {
-            result.put("category", "家具家电");
-            result.put("confidence", 0.82);
-        } else if (lowerDesc.contains("网络") || lowerDesc.contains("wifi") || lowerDesc.contains("断网") ||
-                   lowerDesc.contains("路由器") || lowerDesc.contains("电脑")) {
-            result.put("category", "网络设施");
-            result.put("confidence", 0.78);
-        } else if (lowerDesc.contains("墙") || lowerDesc.contains("门") || lowerDesc.contains("窗") ||
-                   lowerDesc.contains("楼梯") || lowerDesc.contains("天花") || lowerDesc.contains("地板")) {
-            result.put("category", "建筑维护");
-            result.put("confidence", 0.75);
-        } else if (lowerDesc.contains("消防") || lowerDesc.contains("烟感") || lowerDesc.contains("灭火器") ||
-                   lowerDesc.contains("报警")) {
-            result.put("category", "消防安全");
-            result.put("confidence", 0.90);
-        } else {
-            result.put("category", "其他");
-            result.put("confidence", 0.50);
-        }
-
-        return result;
+        // 委托给 AI 调度模块，保持返回结构不变
+        return aiDispatchService.classify(description);
     }
 
     @Override
     public List<Map<String, Object>> aiMatchWorkers(Long categoryId, Long buildingId) {
-        List<SysUser> workers = sysUserMapper.selectList(
-            new LambdaQueryWrapper<SysUser>()
-                .eq(SysUser::getRole, "WORKER")
-                .eq(SysUser::getStatus, 1)
-                .eq(SysUser::getDeleted, 0)
-        );
-
-        List<Map<String, Object>> suggestions = new ArrayList<>();
-        for (SysUser worker : workers) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("workerId", worker.getId());
-            item.put("workerName", worker.getRealName());
-            item.put("phone", worker.getPhone());
-
-            long load = this.count(new LambdaQueryWrapper<RepairOrder>()
-                    .eq(RepairOrder::getWorkerId, worker.getId())
-                    .in(RepairOrder::getStatus, 1, 2));
-            double score = Math.max(0.1, 1.0 - load * 0.15);
-            item.put("load", load);
-            item.put("score", Math.round(score * 100) / 100.0);
-            suggestions.add(item);
-        }
-
-        suggestions.sort((a, b) -> Double.compare(
-                ((Number) b.get("score")).doubleValue(),
-                ((Number) a.get("score")).doubleValue()));
-
-        return suggestions;
+        // 委托给 AI 调度模块，保持返回结构不变
+        return aiDispatchService.matchWorkers(categoryId, buildingId);
     }
 
     /**
@@ -411,21 +384,6 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
             }
         }
 
-        order.setStatusLabel(statusLabel(order.getStatus()));
-    }
-
-    private String statusLabel(Integer status) {
-        if (status == null) {
-            return "未知";
-        }
-        switch (status) {
-            case 0: return "待受理";
-            case 1: return "已受理";
-            case 2: return "处理中";
-            case 3: return "已完成";
-            case 4: return "已评价";
-            case 5: return "已取消";
-            default: return "未知";
-        }
+        order.setStatusLabel(OrderStatus.labelOf(order.getStatus()));
     }
 }

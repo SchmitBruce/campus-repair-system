@@ -31,8 +31,8 @@
           <template #title>工作台</template>
         </el-menu-item>
 
-        <!-- 学生菜单 -->
-        <template v-if="showStudentMenus">
+        <!-- 学生/教职工菜单 -->
+        <template v-if="isStudent">
           <el-menu-item index="/order-submit">
             <el-icon><DocumentAdd /></el-icon>
             <template #title>提交报修</template>
@@ -44,7 +44,7 @@
         </template>
 
         <!-- 维修人员菜单 -->
-        <template v-if="showWorkerMenus">
+        <template v-if="isWorker">
           <el-menu-item index="/worker-orders">
             <el-icon><Tools /></el-icon>
             <template #title>维修接单</template>
@@ -53,6 +53,10 @@
 
         <!-- 管理员菜单 -->
         <template v-if="isAdmin">
+          <el-menu-item index="/my-orders">
+            <el-icon><List /></el-icon>
+            <template #title>工单调度管理</template>
+          </el-menu-item>
           <el-sub-menu index="/admin">
             <template #title>
               <el-icon><User /></el-icon>
@@ -196,9 +200,10 @@ let notificationTimer = null
 const activeMenu = computed(() => route.path)
 const notificationPanelWidth = computed(() => isMobile.value ? 340 : 380)
 
-const isAdmin = computed(() => userStore.role === 'ADMIN' || userStore.role === 'OPERATOR')
-const showStudentMenus = computed(() => userStore.role === 'STUDENT')
-const showWorkerMenus = computed(() => userStore.role === 'WORKER' || isAdmin.value)
+// 三端角色区分菜单：学生/教职工、维修人员、管理员
+const isStudent = computed(() => userStore.role === 'STUDENT')
+const isWorker = computed(() => userStore.role === 'WORKER')
+const isAdmin = computed(() => userStore.role === 'ADMIN')
 
 const currentTitle = computed(() => {
   for (const matchedRoute of route.matched) {
